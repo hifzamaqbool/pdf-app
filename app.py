@@ -10,7 +10,7 @@ from google.genai import errors, types
 from pypdf import PdfReader
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-MAX_BYTES = 10 * 1024 * 1024
+MAX_BYTES = 50 * 1024 * 1024
 NOT_FOUND = "This information is not in the PDF."
 
 
@@ -82,42 +82,51 @@ def answer(client, question, chunks, history):
     return response.text or "No answer came back. Try asking in another way."
 
 
-st.set_page_config(page_title="PDF Chat", page_icon="📄")
-st.title("PDF Chat")
+st.set_page_config(page_title="PDF Chat", page_icon="📘")
+st.markdown("""<style>
+.block-container {max-width: 760px; padding-top: 3rem;}
+.hero {background: #1f4e79; border-radius: 16px; padding: 24px 28px; margin-bottom: 20px;}
+.hero h1 {color: #fff; margin: 0; padding: 0; font-size: 2rem;}
+.hero p {color: #dbe9f6; margin: 6px 0 0;}
+</style>
+<div class="hero"><h1>📘 PDF Chat</h1>
+<p>Upload a book or notes, then ask questions in English, Urdu or Roman Urdu.</p></div>""",
+            unsafe_allow_html=True)
 
 state = st.session_state
 state.setdefault("uploader", 0)
 state.setdefault("messages", [])
+
+
+def reset():
+    state.uploader += 1
+    state.messages = []
+    state.pop("file_id", None)
+
 
 api_key = os.environ.get("GEMINI_API_KEY")
 if not api_key:
     st.error("API key is missing. Add GEMINI_API_KEY in your app's Secrets.")
     st.stop()
 
-file = st.file_uploader("Upload a PDF (maximum 10 MB)", type=["pdf"],
-                        key=f"pdf{state.uploader}")
-
-if st.button("Remove PDF", disabled=file is None):
-    state.uploader += 1
-    state.messages = []
-    state.pop("file_id", None)
-    state.pop("chunks", None)
-    st.rerun()
+file = st.file_uploader("Choose your PDF (up to 50 MB)", type=["pdf"],
+                        max_upload_size=50, key=f"pdf{state.uploader}")
 
 if file is None:
     state.messages = []
     state.pop("file_id", None)
-    st.info("Upload a PDF to start asking questions.")
+    st.info("**How to use**\n\n1. Upload your PDF.\n2. Wait until it says ready.\n"
+            "3. Type your question in the box at the bottom.")
     st.stop()
 
 if file.size > MAX_BYTES:
-    st.error("This file is larger than 10 MB. Upload a smaller PDF.")
+    st.error("This file is larger than 50 MB. Upload a smaller PDF.")
     st.stop()
 
 if state.get("file_id") != file.file_id:
     state.messages = []
     try:
-        with st.spinner(f"Processing {file.name}..."):
+        with st.spinner("Reading your PDF. A big book can take a few minutes..."):
             state.chunks = read_pdf(file.getvalue())
     except ValueError as error:
         st.error(str(error))
@@ -128,10 +137,17 @@ if state.get("file_id") != file.file_id:
     state.file_id = file.file_id
 
 if not state.chunks:
-    st.error("No text found. This looks like a scanned PDF. Upload one with selectable text.")
+    st.error("No text found. This looks like a scanned PDF (pictures of pages). "
+             "Upload one where you can select the text.")
     st.stop()
 
-st.success(f"Ready: {file.name}")
+left, right = st.columns([3, 1])
+left.success("Ready! Ask your question below.")
+right.button("Remove PDF", on_click=reset, use_container_width=True)
+
+if not state.messages:
+    st.caption("Tip: name the topic, for example \"What is ... ?\" or "
+               "\"... ko asaan alfaaz mein samjhao\".")
 
 for role, text in state.messages:
     st.chat_message(role).markdown(text)
